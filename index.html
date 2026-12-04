@@ -270,7 +270,7 @@ table.tbl input.em{width:52px;text-align:center}
    4 Wort-Werkzeuge (Prüfung, Fehlertypen, Ablenker, Einlesen) ·
    5 Lern-Engine · 6 Oberfläche · 7 Belohnungen · 8 Elternbereich · Start
    ===================================================================== */
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 
 /* ========================= 1. INHALTE ========================= */
 const CONTENT = {
@@ -559,7 +559,9 @@ function deScore(s){
   if(/(ful|ous|y|tion|ee|oo|th|sh)$/i.test(s) || /\b(the|a|an|at|be|up|off)\b/i.test(s)) sc -= 1;
   return sc;
 }
-function parseSheet(raw){
+// force: 'auto' | 'alt' (paarweise) | 'half' (spaltenweise) | 'line' (eine Zeile pro Paar)
+function parseSheet(raw, force){
+  force = force || 'auto';
   const warn = [];
   let lines = String(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   let week = null, title = '';
@@ -579,7 +581,7 @@ function parseSheet(raw){
   let pairs = [], mode = '';
   const splitRe = /\t+| {2,}| = | – | - /;
   const splittable = lines.filter(l => splitRe.test(l)).length;
-  if(lines.length && splittable >= lines.length * 0.8){
+  if(force==='line' || (force==='auto' && lines.length && splittable >= lines.length * 0.8)){
     mode = 'eine Zeile pro Paar';
     pairs = lines.filter(l=>splitRe.test(l)).map(l => { const i = l.search(splitRe); const m = l.slice(i).match(splitRe)[0]; return [l.slice(0,i).trim(), l.slice(i+m.length).trim()]; });
   } else {
@@ -589,7 +591,8 @@ function parseSheet(raw){
     for(let i=0;i<n;i++){ alt.push([lines[2*i], lines[2*i+1]]); half.push([lines[i], lines[i+n]]); }
     const score = ps => ps.reduce((s,[a,b]) => s + deScore(b) - deScore(a), 0);
     const sa = score(alt), sh = score(half);
-    if(Math.abs(sa) >= Math.abs(sh)){ pairs = alt; mode = 'paarweise'; if(sa < 0) pairs = pairs.map(p => [p[1],p[0]]); }
+    const useAlt = force==='alt' || (force==='auto' && Math.abs(sa) >= Math.abs(sh));
+    if(useAlt){ pairs = alt; mode = 'paarweise'; if(sa < 0) pairs = pairs.map(p => [p[1],p[0]]); }
     else { pairs = half; mode = 'spaltenweise'; if(sh < 0) pairs = pairs.map(p => [p[1],p[0]]); }
   }
   if(pairs.length && pairs.length !== 10) warn.push(pairs.length+' statt 10 Paare erkannt – bitte prüfen.');
@@ -1418,37 +1421,43 @@ function importData(file){
 }
 
 /* ---------- Einlesen ---------- */
-let importRows=null, importMeta=null;
+let importRows=null, importMeta=null, importRaw='', importMode='auto';
+const IMPORT_MODES=[['auto','Automatisch erkennen'],['alt','Paarweise (englisch, deutsch, englisch, deutsch …)'],['half','Spaltenweise (erst alle englischen, dann alle deutschen Wörter)'],['line','Eine Zeile pro Paar (englisch = deutsch)']];
 RENDER.import = function(){
-  importRows=null; importMeta=null;
+  importRows=null; importMeta=null; importRaw='';
   drawImport();
 };
 function drawImport(){
   let h='<div class="topbar"><button class="iconbtn" id="iBack">←</button><h2>Wörter einlesen</h2></div>';
   h+='<div class="card psec"><p class="muted">Text aus der Fotos-App hier einfügen (oder die Wörter abtippen, je Zeile „englisch = deutsch“). <a href="#" id="iHelp">So geht es</a></p>'+
-     '<textarea id="iText" placeholder="Hier einfügen …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>'+
+     '<textarea id="iText" placeholder="Hier einfügen …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">'+esc(importRaw)+'</textarea>'+
+     '<div class="field"><label>Reihenfolge im eingefügten Text</label><select id="iMode">'+IMPORT_MODES.map(([v,l])=>'<option value="'+v+'"'+(importMode===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></div>'+
      '<div class="row" style="margin-top:8px"><button class="btn" id="iParse">Auslesen</button><button class="btn sec small" id="iManual">Leere Tabelle zum Abtippen</button></div></div>';
   if(importRows){
-    h+='<div class="card psec"><h3>Kontrolle</h3>'+(importMeta.warn||[]).map(w=>'<div class="warnbox">'+esc(w)+'</div>').join('')+
+    h+='<div class="card psec"><h3>Kontrolle</h3>'+(importMeta.mode?'<p class="muted">Gelesen als: <b>'+esc(importMeta.mode)+'</b>. Passt die Zuordnung nicht, oben die Reihenfolge ändern.</p>':'')+(importMeta.warn||[]).map(w=>'<div class="warnbox">'+esc(w)+'</div>').join('')+
       '<div class="field"><label>Woche Nummer</label><input type="number" id="iNum" value="'+esc(importMeta.week||nextWeekNum())+'"></div>'+
       '<div class="field"><label>Thema (freiwillig)</label><input type="text" id="iTitle" value="" placeholder="z. B. Familie"></div>'+
       '<p class="muted">Bitte prüfen: Schreibweise genau wie auf dem Blatt (auch Groß-/Kleinschreibung). Emoji und Merkhilfe sind freiwillig.</p>'+
       wordTable(importRows, true)+
-      '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn red" id="iSave">Als neue Woche speichern</button></div></div>';
+      '<div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn sec small" id="iSwap">Englisch ⇄ Deutsch tauschen</button><button class="btn red" id="iSave">Als neue Woche speichern</button></div></div>';
   }
   $('#importBody').innerHTML=h;
   $('#iBack').onclick=()=>show('parent');
   $('#iHelp').onclick=e=>{ e.preventDefault(); photoHelp(); };
-  $('#iParse').onclick=()=>{
+  const parseNow=()=>{
     const raw=$('#iText').value; if(!raw.trim()){ toast('Das Feld ist leer.'); return; }
-    const r=parseSheet(raw);
+    importRaw=raw; importMode=$('#iMode').value;
+    const r=parseSheet(raw, importMode);
     importRows=r.pairs.map(p=>({ en:normAns(p[0]), de:normAns(p[1]) }));
     importMeta=r; drawImport();
     const tb=$('#importBody #wTbl'); if(tb) tb.scrollIntoView({ behavior:'smooth' });
   };
+  $('#iParse').onclick=parseNow;
+  $('#iMode').onchange=()=>{ importMode=$('#iMode').value; if($('#iText').value.trim()) parseNow(); };
   $('#iManual').onclick=()=>{ importRows=Array.from({length:10},()=>({en:'',de:''})); importMeta={ week:null, warn:[] }; drawImport(); };
   if(importRows){
     bindTableButtons($('#importBody'));
+    $('#iSwap').onclick=()=>{ importRows=readTable($('#importBody')).map(r=>({ en:r.de, de:r.en, emoji:r.emoji, hint:r.hint })); drawImport(); };
     $('#iSave').onclick=()=>{
       const rows=readTable($('#importBody')); if(!rows.length){ toast('Keine Wörter in der Tabelle.'); return; }
       const nm=parseInt($('#iNum').value,10)||nextWeekNum();
