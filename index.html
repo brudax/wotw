@@ -175,6 +175,9 @@ h3{color:var(--pri)}
 .field input[type=range]{width:180px}
 .field select,.field input[type=text]{padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;min-width:160px}
 textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:16px}
+.meaning{font-size:34px;font-weight:800;color:var(--acc);margin:4px 0 6px}
+.meaning.small{font-size:22px;margin:2px 0 0;text-align:left}
+.say.bigsay{font-size:56px;padding:18px 30px;margin:20px auto}
 .switch{position:relative;width:52px;height:30px;flex:none}
 .field label.switch,.field .days label{flex:none;min-width:0}
 .switch input{opacity:0;width:0;height:0}
@@ -270,7 +273,7 @@ table.tbl input.em{width:52px;text-align:center}
    4 Wort-Werkzeuge (Prüfung, Fehlertypen, Ablenker, Einlesen) ·
    5 Lern-Engine · 6 Oberfläche · 7 Belohnungen · 8 Elternbereich · Start
    ===================================================================== */
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
 
 /* ========================= 1. INHALTE ========================= */
 const CONTENT = {
@@ -282,7 +285,7 @@ const CONTENT = {
     { name:'Forest Folk',     bg:'#e6f2dc', acc:['none','mushroom','horns','leaf','hat'] }
   ],
   albumSize: 20,
-  levelNames: ['Kennenlernen','Erkennen','Wiedererkennen','Zusammensetzen','Lückenwort','Gerüst','Frei schreiben','sicher'],
+  levelNames: ['Kennenlernen','Bedeutung','Wiedererkennen','Zusammensetzen','Lückenwort','Gerüst','Frei schreiben','sicher'],
   weekdays: ['So','Mo','Di','Mi','Do','Fr','Sa'],
   // Fehlertypen: id → Beschreibung (für Statistik und Tipps)
   errLabels: {
@@ -333,7 +336,7 @@ function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.im
 /* ---------- Speicher (nur auf diesem Gerät) ---------- */
 const STORE_KEY = 'wotw.v1';
 const DEFAULT_SETTINGS = {
-  name:'', voice:'', rate:0.85, roundLen:10, newPerRound:5, paperDays:[3,4],
+  name:'', voice:'', rate:0.85, roundLen:10, newPerRound:3, meaningStreak:4, paperDays:[3,4],
   fast:true, sound:true, stickers:true, autoSpeak:true, mixEasy:true
 };
 function freshData(){
@@ -672,7 +675,8 @@ function nextTask(){
   renderTask();
 }
 // Erkennen-Stufen (1–3) brauchen 1 Treffer, Schreib-Stufen (4–6) 2 Treffer in Folge
-const needStreak = lvl => lvl<=3 ? 1 : 2;
+// Stufe 1 (Bedeutung) braucht mehrere Treffer in Folge (Einstellung), bevor die Schreibweise kommt
+const needStreak = lvl => lvl===1 ? Math.max(1, data.settings.meaningStreak||4) : lvl<=3 ? 1 : 2;
 function record(t, res, typed){
   const f=fact(t.w.id), r=round;
   data.stats.tasks++;
@@ -771,7 +775,7 @@ function openWordList(teacher){
   modal('<h3>'+(teacher?'👩‍🏫 Frag Mama oder Papa ab!':'🃏 Woche '+esc(wk.num))+'</h3>'+
     (teacher?'<p class="muted">Lies das deutsche Wort vor. Tippe auf die Karte, um die Lösung zu sehen.</p>':'')+
     '<div class="list">'+words.map(w=>'<div class="card" data-w="'+esc(w.id)+'" style="display:flex;align-items:center;gap:12px;padding:12px">'+
-      '<span style="font-size:30px">'+esc(w.emoji||'')+'</span><div style="flex:1"><div style="font-size:22px;font-weight:800;color:var(--pri)" class="en"'+(teacher?' hidden':'')+'>'+esc(w.en)+'</div><div class="muted" style="font-size:18px">'+esc(w.de)+'</div>'+(w.hint&&!teacher?'<div class="hintline" style="font-size:15px">'+esc(w.hint)+'</div>':'')+'</div>'+
+      '<span style="font-size:30px">'+esc(w.emoji||'')+'</span><div style="flex:1"><div style="font-size:22px;font-weight:800;color:var(--pri)" class="en"'+(teacher?' hidden':'')+'>'+esc(w.en)+'</div><div class="meaning small">'+esc(w.de)+'</div>'+(w.hint&&!teacher?'<div class="hintline" style="font-size:15px">'+esc(w.hint)+'</div>':'')+'</div>'+
       '<button class="say" data-say="'+esc(w.id)+'">🔊</button></div>').join('')+'</div>'+
     '<div class="center" style="margin-top:14px"><button class="btn" data-x>Fertig</button></div>',
   (m,close)=>{
@@ -801,7 +805,7 @@ function renderTask(){
   const tag = round.mode==='rehearsal' ? 'Generalprobe' : (t.lvl===0?'Neues Wort':CONTENT.levelNames[t.lvl]);
   let h='<span class="lvltag">'+esc(tag)+'</span>';
   if(t.lvl===0){
-    h+=(w.emoji?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+'<div class="prompt en">'+esc(w.en)+'</div><div class="muted" style="font-size:24px;font-weight:700">'+esc(w.de)+'</div>'+
+    h+=(w.emoji?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+'<div class="prompt en">'+esc(w.en)+'</div><div class="meaning">'+esc(w.de)+'</div>'+
        (w.hint?'<div class="hintline">'+esc(w.hint)+'</div>':'')+
        '<div class="row" style="justify-content:center"><button class="say" id="sayN">🔊 anhören</button><button class="say" id="sayS">🐢 langsam</button></div>';
     $('#taskBox').innerHTML=h;
@@ -812,12 +816,26 @@ function renderTask(){
     return;
   }
   if(t.lvl===1){
-    h+=(w.emoji?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+'<div class="prompt en">'+esc(w.en)+'</div><button class="say" id="sayN">🔊</button><div class="muted">Was heißt das auf Deutsch?</div>';
-    $('#taskBox').innerHTML=h; $('#sayN').onclick=()=>speakWord(w);
-    if(data.settings.autoSpeak) setTimeout(()=>speakWord(w),250);
-    const others=shuffle(round.wk.words.filter(x=>x.id!==w.id && x.de!==w.de)).slice(0,3).map(x=>x.de);
-    const opts=shuffle([w.de, ...others]);
-    renderOptions(opts, w.de);
+    // Bedeutung: abwechselnd Englisch→Deutsch, Deutsch→Englisch (richtig geschriebene Wörter) und nur Hören
+    const dirs=['en','en','de']; if(SPEECH.current()) dirs.push('ear');
+    if(!t.dir) t.dir=dirs[rnd(dirs.length)];
+    const pool=shuffle(round.wk.words.filter(x=>x.id!==w.id && x.de!==w.de && x.en!==w.en)).slice(0,3);
+    if(t.dir==='de'){
+      h+=(w.emoji?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+promptDE(w)+'<div class="muted">Welches englische Wort passt?</div>';
+      $('#taskBox').innerHTML=h;
+      renderOptions(shuffle([w.en, ...pool.map(x=>x.en)]), w.en);
+      return;
+    }
+    if(t.dir==='ear'){
+      h+='<button class="say bigsay" id="sayN">🔊</button><div class="muted">Hör zu: Was heißt das auf Deutsch?</div>';
+      $('#taskBox').innerHTML=h; $('#sayN').onclick=()=>speakWord(w);
+      setTimeout(()=>speakWord(w),250);
+    } else {
+      h+=(w.emoji?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+'<div class="prompt en">'+esc(w.en)+'</div><button class="say" id="sayN">🔊</button><div class="muted">Was heißt das auf Deutsch?</div>';
+      $('#taskBox').innerHTML=h; $('#sayN').onclick=()=>speakWord(w);
+      if(data.settings.autoSpeak) setTimeout(()=>speakWord(w),250);
+    }
+    renderOptions(shuffle([w.de, ...pool.map(x=>x.de)]), w.de);
     return;
   }
   h+=(w.emoji && t.lvl<=3 && round.mode!=='rehearsal'?'<div class="emoji">'+esc(w.emoji)+'</div>':'')+promptDE(w);
@@ -971,7 +989,7 @@ function good(t){
   SND.good();
   record(t, 'ok', null);
   if(t.scored){ round.results[round.done]={ res:'ok', w:t.w }; round.done++; }
-  const fb=$('#feedback'); fb.className='feedback good'; fb.textContent=praise();
+  const fb=$('#feedback'); fb.className='feedback good'; fb.textContent=praise()+(t.lvl===1?'  '+t.w.en+' = '+t.w.de:'');
   $('#answerBox').classList.add('pop'); setTimeout(()=>$('#answerBox').classList.remove('pop'),400);
   if(t.lvl>=2) speakWord(t.w);
   save();
@@ -998,7 +1016,7 @@ function wrong(t, typed, fromOptions){
   const nextHTML='<div class="nextrow"><button class="btn bigbtn" id="nextBtn" style="max-width:420px">Weiter →</button></div>';
   if(fromOptions){
     // Auswahl bleibt sichtbar, die richtige Antwort ist grün markiert
-    fb.textContent = t.lvl===1 ? 'Richtig ist: '+t.w.de : 'So schreibt man es:';
+    fb.textContent = t.lvl===1 ? (t.dir==='de' ? 'Richtig ist: '+t.w.en+' = '+t.w.de : 'Richtig ist: '+t.w.en+' = '+t.w.de) : 'So schreibt man es:';
     if(t.lvl===2) $('#answerBox').innerHTML=solutionHTML(t.w, null);
     area.insertAdjacentHTML('beforeend', nextHTML);
   } else {
@@ -1307,7 +1325,8 @@ RENDER.parent = function(){
     '<div class="field"><label>Stimme<br><small class="muted">weitere britische Stimmen: iPad-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</small></label><span class="row"><select id="pVoice">'+(voices.length?voices.map(v=>'<option value="'+esc(v.name)+'"'+(cv&&cv.name===v.name?' selected':'')+'>'+esc(v.name)+' ('+esc(v.lang)+')</option>').join(''):'<option value="">keine englische Stimme gefunden</option>')+'</select><button class="btn sec small" id="pVoiceTest">🔊</button></span></div>'+
     '<div class="field"><label>Sprechtempo</label><span><input type="range" min="0.5" max="1.1" step="0.05" data-set="rate" value="'+data.settings.rate+'"></span></div>'+
     num('roundLen','Aufgaben pro Runde',5,20,1)+
-    num('newPerRound','Neue Wörter pro Runde höchstens',2,10,1)+
+    num('newPerRound','Neue Wörter pro Runde höchstens',1,10,1)+
+    num('meaningStreak','Bedeutungsphase: richtige Antworten in Folge, bevor die Schreibweise kommt',1,8,1,'höher = länger nur Bedeutung (Englisch↔Deutsch, Hören)')+
     '<div class="field"><label>Papier-Tage<br><small class="muted">an diesen Tagen erinnert die App an eine practice-Spalte</small></label><span class="days">'+[1,2,3,4,5,6,0].map(d=>'<label><input type="checkbox" data-pday="'+d+'"'+(data.settings.paperDays.includes(d)?' checked':'')+'>'+CONTENT.weekdays[d]+'</label>').join('')+'</span></div>'+
     sw('fast','„Fast!“ mit zweitem Versuch','bei einem falschen Buchstaben oder nur Groß-/Kleinschreibung; zählt dann halb')+
     sw('autoSpeak','Englische Wörter automatisch vorlesen')+
