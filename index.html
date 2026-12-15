@@ -288,7 +288,7 @@ table.tbl input.em{width:52px;text-align:center}
    4 Wort-Werkzeuge (Prüfung, Fehlertypen, Ablenker, Einlesen) ·
    5 Lern-Engine · 6 Oberfläche · 7 Belohnungen · 8 Elternbereich · Start
    ===================================================================== */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 
 /* ========================= 1. INHALTE ========================= */
 const CONTENT = {
@@ -410,6 +410,28 @@ function modal(html, onMount){
   if(onMount) onMount(bg.firstChild, close);
   return close;
 }
+/* ---------- Sicherung als Datei weitergeben (iPad: Teilen-Menü → „In Dateien sichern“) ---------- */
+function downloadFile(name, blob){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function shareFile(name, blob, title){
+  const file=(typeof File!=='undefined') ? new File([blob], name, { type:'application/json' }) : null;
+  if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+    navigator.share({ files:[file], title:title }).then(()=>toast('Sicherung weitergegeben')).catch(err=>{ if(!err || err.name!=='AbortError') downloadFile(name, blob); });
+    return;
+  }
+  downloadFile(name, blob);
+}
+/* Version des Offline-Speichers (Service Worker) abfragen */
+function swVersion(cb){
+  let done=false; const fin=v=>{ if(!done){ done=true; cb(v); } };
+  const c=('serviceWorker' in navigator) && navigator.serviceWorker.controller;
+  if(!c){ fin('nicht aktiv'); return; }
+  try{ const ch=new MessageChannel(); ch.port1.onmessage=e=>fin(String(e.data)); c.postMessage('version', [ch.port2]); }catch(e){ fin('unbekannt'); }
+  setTimeout(()=>fin('ältere Fassung'), 1500);
+}
+function showSwVersion(){ swVersion(v=>{ document.querySelectorAll('.swVer').forEach(el=>el.textContent=v); }); }
 function confirmBox(text, yes, onYes){
   modal('<p class="bigmsg">'+esc(text)+'</p><div class="row" style="justify-content:center"><button class="btn sec" data-a="no">Nein</button><button class="btn" data-a="yes">'+esc(yes)+'</button></div>',
     (m,close)=>{ m.querySelector('[data-a=no]').onclick=close; m.querySelector('[data-a=yes]').onclick=()=>{ close(); onYes(); }; });
@@ -1500,12 +1522,13 @@ RENDER.parent = function(){
 
   h+='<div class="card psec"><h3>Mehrere Wochen auf einmal</h3><p class="muted">Format: Zeile „## Woche 3 – Familie“, darunter je Zeile „englisch = deutsch“. Vorhandene Wochen mit gleicher Nummer werden ersetzt.</p><textarea id="pBulk" placeholder="## Woche 1 – Schulfächer&#10;favourite = Lieblings-&#10;subject = das Schulfach"></textarea><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sec" id="pBulkGo">Wochen übernehmen</button></div></div>';
 
-  h+='<div class="card psec"><h3>Datensicherung</h3><p class="muted">Alle Daten liegen nur auf diesem Gerät. Ab und zu sichern.</p><div class="row"><button class="btn sec small" id="pExport">Sicherung speichern</button><label class="btn sec small" style="display:inline-block">Sicherung einspielen<input type="file" id="pImportFile" accept="application/json,.json" hidden></label></div>'+
+  h+='<div class="card psec"><h3>Datensicherung</h3><p class="muted">Alle Daten liegen nur auf diesem Gerät. Ab und zu sichern.</p><div class="row"><button class="btn sec small" id="pExport">Sicherung speichern</button><label class="btn sec small" style="display:inline-block;position:relative">Sicherung einspielen<input type="file" id="pImportFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden"></label></div>'+
     '<div class="row" style="margin-top:10px"><button class="btn sec small" id="pPin">PIN ändern</button><button class="btn sec small" id="pResetProg">Lernstand zurücksetzen</button><button class="btn sec small" id="pResetAll">Alles löschen</button></div>'+
-    '<p class="muted" style="font-size:13px;margin-top:10px">Version '+APP_VERSION+'</p></div>';
+    '<p class="muted" style="font-size:13px;margin-top:10px">App-Version '+APP_VERSION+' · Offline-Speicher <span class="swVer">…</span></p></div>';
 
   $('#parentBody').innerHTML=h;
   bindParent();
+  showSwVersion();
 };
 function wordTable(words, editable){
   return '<table class="tbl" id="wTbl"><thead><tr><th>English</th><th>Deutsch</th><th>Emoji</th><th>Merkhilfe</th>'+(editable?'<th></th>':'')+'</tr></thead><tbody>'+
@@ -1573,7 +1596,7 @@ function bindParent(){
     save(); toast(ws.length+' Woche(n) übernommen'); RENDER.parent();
   };
   $('#pExport').onclick=exportData;
-  $('#pImportFile').onchange=e=>{ const f=e.target.files[0]; if(f) importData(f); };
+  $('#pImportFile').onchange=e=>{ const f=e.target.files[0]; if(f) importData(f); e.target.value=''; };
   $('#pPin').onclick=()=>{ data.pin=null; save(); openPin(); };
   $('#pResetProg').onclick=()=>confirmBox('Lernstand aller Wörter zurücksetzen? Wörter, Sticker und Einstellungen bleiben.','Zurücksetzen',()=>{ data.facts={}; data.errTypes={}; data.garden={ day:'', done:0, harvest:0 }; data.mixTests=[]; data.weeks.forEach(w=>{ w.days={}; w.paper={p1:null,p2:null}; w.rehearsals=[]; w.trophy=false; }); save(); RENDER.parent(); toast('Lernstand zurückgesetzt'); });
   $('#pResetAll').onclick=()=>confirmBox('Wirklich ALLES löschen – Wörter, Sticker, Einstellungen und PIN?','Alles löschen',()=>{ data=freshData(); save(); show('home'); });
@@ -1591,8 +1614,7 @@ function photoHelp(){
 }
 function exportData(){
   const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='words-of-the-week-sicherung-'+todayStr()+'.json';
-  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  shareFile('words-of-the-week-sicherung-'+todayStr()+'.json', blob, 'Words-of-the-week-Sicherung');
 }
 function importData(file){
   const fr=new FileReader();
